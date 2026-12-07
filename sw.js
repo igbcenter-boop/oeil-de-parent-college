@@ -1,0 +1,30 @@
+// Service hors connexion d'Œil de Parent Collège by ProCampus
+const CACHE = "oeil-college-202612071753";
+const SHELL = ["./", "./index.html", "./manifest.webmanifest", "./icon-192.png", "./icon-512.png", "./apple-touch-icon.png", "./favicon-48.png", "./matieres/catalogue.js"];
+self.addEventListener("install", (e) => { e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL.map((u) => new Request(u, { cache: "reload" }))))); self.skipWaiting(); });
+self.addEventListener("activate", (e) => {
+  // On ne touche qu'aux copies de cette application (l'application du primaire partage la même adresse github.io)
+  e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k.startsWith("oeil-college-") && k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim()));
+});
+self.addEventListener("fetch", (e) => {
+  if (e.request.method !== "GET") return;
+  const url = new URL(e.request.url);
+  // Page : réseau d'abord (pour recevoir les mises à jour), sinon la copie gardée
+  if (e.request.mode === "navigate") {
+    e.respondWith(fetch(e.request).then((r) => { const c = r.clone(); caches.open(CACHE).then((x) => x.put("./index.html", c)); return r; }).catch(() => caches.match("./index.html")));
+    return;
+  }
+  // Fichiers de l'application : réseau d'abord (toujours la dernière version), sinon la copie gardée (hors connexion)
+  if (url.origin === location.origin) {
+    e.respondWith(fetch(e.request, { cache: "no-cache" }).then((r) => {
+      if (r.ok) { const c = r.clone(); caches.open(CACHE).then((x) => x.put(e.request, c)); }
+      return r;
+    }).catch(() => caches.match(e.request, { ignoreSearch: url.pathname.includes("/matieres/") })));
+    return;
+  }
+  // Polices : copie gardée d'abord
+  e.respondWith(caches.match(e.request).then((hit) => hit || fetch(e.request).then((r) => {
+    if (r.ok && url.hostname.includes("fonts.g")) { const c = r.clone(); caches.open(CACHE).then((x) => x.put(e.request, c)); }
+    return r;
+  })));
+});
